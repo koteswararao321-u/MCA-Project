@@ -13,7 +13,7 @@ Secure, Accurate, Automated Attendance with Face Recognition.
 6. **Absent Student Page (`/absent/`)**: Today's absent list (including late entries after 10:00 AM) and **Send SMS** button (requires Admin Approval).
 7. **Admin Approval & Student Management (`/approvals/`)**: Pending / Accept / Rejected workflow for SMS Sending, Late Entry, and Unknown Person (mandatory Reason on Reject), plus Student Removal with mandatory Reason logged in `DeletedStudentLog`, Cutoff Time settings, and separate Teacher management.
 8. **DeepFace CNN Layers & Confusion Matrix (`/deepface/` & `/api/deepface-metrics/`)**: Real **DeepFace (`Facenet`, 128-D Inception-ResNet v1 CNN)** face detection & recognition on **ONNX Runtime**, live CNN layer inspector (357 ONNX graph nodes, layer-type breakdown, shapes, 22.8M parameters), `scikit-learn` Closed-Set / Open-Set / Binary Verification (`TP`, `FP`, `FN`, `TN`, `FAR`, `FRR`) confusion matrices, per-class Precision/Recall/F1 report, and in-page JSON API modal.
-9. **Central Database (`db.sqlite3` / `database_schema.sql`)**: Student, Teacher, Attendance, SystemSettings, ApprovalRequest, and DeletedStudentLog tables.
+9. **Database Schema (`database_schema.sql`)**: Student, Teacher, Attendance, SystemSettings, ApprovalRequest, and DeletedStudentLog tables.
 
 ## DeepFace Evaluation CLI
 ```bash
