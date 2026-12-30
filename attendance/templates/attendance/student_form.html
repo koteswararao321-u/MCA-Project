@@ -1,0 +1,150 @@
+{% extends 'attendance/base.html' %}
+{% block title %}Add Student (Webcam Only) - FaceAttend{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Student Registration – Webcam Only</h1>
+    <p class="page-subtitle">Important Rule: PHOTO NOT uploaded. Only take photo by Web Camera. Only image files allowed.</p>
+  </div>
+  <a href="{% url 'student_list' %}" class="btn btn-secondary">← Back to Students</a>
+</div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <form method="post" id="studentForm">
+      {% csrf_token %}
+      {{ form.webcam_photo }}
+
+      {% if form.errors %}
+        <div class="alert alert-error">
+          {% for field, errs in form.errors.items %}
+            <div><strong>{{ field }}:</strong> {{ errs|join:", " }}</div>
+          {% endfor %}
+        </div>
+      {% endif %}
+
+      <div class="form-group">
+        <label class="form-label" for="id_name">Name</label>
+        {{ form.name }}
+      </div>
+      <div class="grid grid-2" style="gap:0.75rem;">
+        <div class="form-group">
+          <label class="form-label" for="id_roll_number">Roll No</label>
+          {{ form.roll_number }}
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="id_student_class">Class</label>
+          {{ form.student_class }}
+        </div>
+      </div>
+      <div class="grid grid-2" style="gap:0.75rem;">
+        <div class="form-group">
+          <label class="form-label" for="id_section">Section (A / B / C)</label>
+          {{ form.section }}
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="id_gender">Gender</label>
+          {{ form.gender }}
+        </div>
+      </div>
+      <div class="grid grid-2" style="gap:0.75rem;">
+        <div class="form-group">
+          <label class="form-label" for="id_course">Course</label>
+          {{ form.course }}
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="id_email">Email (Optional)</label>
+          {{ form.email }}
+        </div>
+      </div>
+
+      <div style="display:flex; gap:0.5rem; flex-wrap:wrap; margin-bottom:1rem;">
+        <span class="badge badge-danger">✕ PHOTO NOT uploaded</span>
+        <span class="badge badge-success">✓ Only take photo by Web Camera</span>
+      </div>
+
+      <button type="submit" id="saveBtn" class="btn btn-primary" style="width:100%;">
+        Save to Database
+      </button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2 style="font-size:1.05rem; margin-bottom:0.75rem;">Live Photo via Web Camera</h2>
+    <div style="position:relative; background:#020617; border:1px solid var(--border); border-radius:10px; overflow:hidden; aspect-ratio:4/3;">
+      <video id="webcamVideo" autoplay playsinline muted style="width:100%; height:100%; object-fit:cover;"></video>
+      <img id="capturedPreview" alt="Captured Student Photo" style="display:none; width:100%; height:100%; object-fit:cover;" />
+      <canvas id="captureCanvas" style="display:none;"></canvas>
+    </div>
+
+    <div style="display:flex; gap:0.65rem; margin-top:0.85rem; flex-wrap:wrap;">
+      <button type="button" id="startCamBtn" class="btn btn-secondary">Start Camera</button>
+      <button type="button" id="captureBtn" class="btn btn-primary" disabled>Capture Photo</button>
+      <button type="button" id="retakeBtn" class="btn btn-warning" style="display:none;">Retake Photo</button>
+    </div>
+    <p id="camStatus" style="color:var(--muted); font-size:0.85rem; margin-top:0.65rem;">
+      Click "Start Camera" and capture a clear front-facing photo.
+    </p>
+  </div>
+</div>
+
+<script>
+  const video = document.getElementById('webcamVideo');
+  const preview = document.getElementById('capturedPreview');
+  const canvas = document.getElementById('captureCanvas');
+  const hiddenInput = document.getElementById('id_webcam_photo');
+  const startCamBtn = document.getElementById('startCamBtn');
+  const captureBtn = document.getElementById('captureBtn');
+  const retakeBtn = document.getElementById('retakeBtn');
+  const camStatus = document.getElementById('camStatus');
+  let stream = null;
+
+  async function startCamera() {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: 'user' } });
+      video.srcObject = stream;
+      video.style.display = 'block';
+      preview.style.display = 'none';
+      captureBtn.disabled = false;
+      retakeBtn.style.display = 'none';
+      camStatus.textContent = 'Camera active. Look directly at the webcam and click "Capture Photo".';
+    } catch (err) {
+      camStatus.textContent = 'Unable to access webcam: ' + err.message;
+    }
+  }
+
+  startCamBtn.addEventListener('click', startCamera);
+
+  captureBtn.addEventListener('click', () => {
+    if (!video.videoWidth) return;
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
+    hiddenInput.value = dataUrl;
+    preview.src = dataUrl;
+    preview.style.display = 'block';
+    video.style.display = 'none';
+    captureBtn.style.display = 'none';
+    retakeBtn.style.display = 'inline-flex';
+    camStatus.textContent = 'Photo captured! Click "Save to Database" to register the student.';
+  });
+
+  retakeBtn.addEventListener('click', () => {
+    hiddenInput.value = '';
+    preview.style.display = 'none';
+    video.style.display = 'block';
+    captureBtn.style.display = 'inline-flex';
+    retakeBtn.style.display = 'none';
+    camStatus.textContent = 'Ready to retake photo.';
+  });
+
+  document.getElementById('studentForm').addEventListener('submit', (e) => {
+    if (!hiddenInput.value) {
+      e.preventDefault();
+      alert('Only live Web Camera photo is allowed. Please capture a photo first.');
+    }
+  });
+</script>
+{% endblock %}

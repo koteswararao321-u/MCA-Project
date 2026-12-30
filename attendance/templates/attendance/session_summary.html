@@ -1,0 +1,78 @@
+{% extends "attendance/base.html" %}
+{% block title %}Post-Session Summary - FaceAttend{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Post-Session Summary</h1>
+    <p class="page-subtitle">Attendance breakdown for {{ summary.date }}</p>
+  </div>
+  <div style="display:flex; gap:0.6rem; align-items:center; flex-wrap:wrap;">
+    <form method="get" style="display:flex; gap:0.4rem;">
+      <input type="date" name="date" value="{{ summary.date }}" class="form-input" style="width:auto;" />
+      <button type="submit" class="btn btn-secondary">Load Date</button>
+    </form>
+    <a href="{% url 'export_summary_csv' %}?date={{ summary.date }}" class="btn btn-primary">Export CSV</a>
+  </div>
+</div>
+
+<div class="grid grid-3" style="margin-bottom:1.5rem;">
+  <div class="card">
+    <div class="stat-label">Total Students</div>
+    <div class="stat-value">{{ summary.total_students }}</div>
+  </div>
+  <div class="card">
+    <div class="stat-label">Present</div>
+    <div class="stat-value" style="color:var(--success);">{{ summary.present_count }}</div>
+  </div>
+  <div class="card">
+    <div class="stat-label">Remaining / Absent</div>
+    <div class="stat-value" style="color:var(--warning);">{{ summary.remaining_count }}</div>
+  </div>
+</div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <h2 style="font-size:1.05rem; margin-bottom:0.85rem;">Present Students ({{ summary.present_count }})</h2>
+    {% if summary.present_students %}
+      <table>
+        <thead>
+          <tr><th>Roll No</th><th>Name</th><th>Time</th></tr>
+        </thead>
+        <tbody>
+          {% for s in summary.present_students %}
+          <tr>
+            <td><strong>{{ s.roll_number }}</strong></td>
+            <td>{{ s.name }}</td>
+            <td><span class="badge badge-success">{{ s.timestamp }}</span></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p style="color:var(--muted);">No students marked present.</p>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2 style="font-size:1.05rem; margin-bottom:0.85rem;">Remaining Students ({{ summary.remaining_count }})</h2>
+    {% if summary.remaining_students %}
+      <table>
+        <thead>
+          <tr><th>Roll No</th><th>Name</th><th>Status</th></tr>
+        </thead>
+        <tbody>
+          {% for s in summary.remaining_students %}
+          <tr>
+            <td><strong>{{ s.roll_number }}</strong></td>
+            <td>{{ s.name }}</td>
+            <td><span class="badge {% if s.status == 'Absent' %}badge-danger{% else %}badge-warning{% endif %}">{{ s.status }}</span></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p style="color:var(--muted);">All students are present.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

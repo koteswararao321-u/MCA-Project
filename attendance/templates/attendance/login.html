@@ -1,0 +1,74 @@
+{% extends 'attendance/base.html' %}
+{% block title %}Login - Face Recognition Attendance System{% endblock %}
+{% block content %}
+<div style="max-width: 480px; margin: 3.5rem auto;">
+  <div class="card">
+    <div style="display:flex; align-items:center; gap:0.65rem; margin-bottom:0.5rem;">
+      <span class="brand-dot"></span>
+      <h1 style="font-size:1.35rem; font-weight:700;">Face Recognition Attendance System</h1>
+    </div>
+    <p class="page-subtitle" style="margin-bottom:1.25rem;">
+      Secure Entry Based on Role — Select <strong>Admin Login</strong> or <strong>Teacher Login</strong>.
+    </p>
+
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.5rem; margin-bottom:1.25rem;">
+      <button type="button" id="tab-admin" class="btn {% if selected_role != 'teacher' %}btn-primary{% else %}btn-secondary{% endif %}" onclick="selectRole('admin')">
+        ADMIN LOGIN
+      </button>
+      <button type="button" id="tab-teacher" class="btn {% if selected_role == 'teacher' %}btn-primary{% else %}btn-secondary{% endif %}" onclick="selectRole('teacher')">
+        TEACHER LOGIN
+      </button>
+    </div>
+
+    {% if error_message %}
+      <div class="alert alert-error">{{ error_message }}</div>
+    {% endif %}
+
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="login_role" id="login_role" value="{{ selected_role|default:'admin' }}" />
+      <input type="hidden" name="next" value="{{ request.GET.next|default:'' }}" />
+
+      <div class="form-group">
+        <label class="form-label" for="id_username">Username</label>
+        <input class="form-input" id="id_username" name="username" type="text" required autofocus placeholder="Enter username" />
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="id_password">Password</label>
+        <input class="form-input" id="id_password" name="password" type="password" required placeholder="••••••••" />
+      </div>
+      <button type="submit" id="login-submit-btn" class="btn btn-primary" style="width:100%; margin-top:0.25rem;">
+        {% if selected_role == 'teacher' %}Sign In as Teacher{% else %}Sign In as Admin{% endif %}
+      </button>
+    </form>
+
+    <div style="margin-top:1.25rem; padding-top:1rem; border-top:1px solid var(--border); font-size:0.84rem;">
+      <div style="color:var(--muted); margin-bottom:0.45rem;">
+        <strong>Admin Set Time:</strong> <span class="badge badge-info">{{ cutoff_time_str }}</span>
+      </div>
+      <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+        <span class="badge badge-success">Before {{ cutoff_time_str }} = PRESENT</span>
+        <span class="badge badge-danger">After {{ cutoff_time_str }} = DIRECTLY ABSENT</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  function selectRole(role) {
+    document.getElementById('login_role').value = role;
+    const adminBtn = document.getElementById('tab-admin');
+    const teacherBtn = document.getElementById('tab-teacher');
+    const submitBtn = document.getElementById('login-submit-btn');
+    if (role === 'admin') {
+      adminBtn.className = 'btn btn-primary';
+      teacherBtn.className = 'btn btn-secondary';
+      submitBtn.textContent = 'Sign In as Admin';
+    } else {
+      teacherBtn.className = 'btn btn-primary';
+      adminBtn.className = 'btn btn-secondary';
+      submitBtn.textContent = 'Sign In as Teacher';
+    }
+  }
+</script>
+{% endblock %}

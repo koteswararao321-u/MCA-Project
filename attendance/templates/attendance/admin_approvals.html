@@ -1,0 +1,228 @@
+{% extends 'attendance/base.html' %}
+{% block title %}Admin Approvals & Management - FaceAttend{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Admin Approval & Student Management</h1>
+    <p class="page-subtitle">Only Admin can approve/reject SMS Sending, Late Entry, Unknown Person, and remove students with a mandatory Reason.</p>
+  </div>
+  <div style="display:flex; gap:0.4rem;">
+    <a href="?status=All" class="btn btn-sm {% if status_filter == 'All' %}btn-primary{% else %}btn-secondary{% endif %}">All</a>
+    <a href="?status=Pending" class="btn btn-sm {% if status_filter == 'Pending' %}btn-warning{% else %}btn-secondary{% endif %}">Pending</a>
+    <a href="?status=Accept" class="btn btn-sm {% if status_filter == 'Accept' %}btn-success{% else %}btn-secondary{% endif %}">Accept</a>
+    <a href="?status=Rejected" class="btn btn-sm {% if status_filter == 'Rejected' %}btn-danger{% else %}btn-secondary{% endif %}">Rejected</a>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:1.5rem;">
+  <h2 style="font-size:1.05rem; margin-bottom:0.85rem;">Approval Requests (SMS Sending / Late Entry / Unknown Person)</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Photo / Student</th>
+          <th>Details</th>
+          <th>Date</th>
+          <th>Status</th>
+          <th>Reason / Admin</th>
+          <th>Action (Admin)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for req in approvals %}
+          <tr>
+            <td><strong>{{ req.request_type }}</strong></td>
+            <td>
+              {% if req.unknown_photo %}
+                <img src="{{ req.unknown_photo.url }}" alt="Unknown Person" class="avatar" />
+              {% elif req.student %}
+                {{ req.student.name }} ({{ req.student.roll_number }})
+              {% else %}
+                Bulk / System
+              {% endif %}
+            </td>
+            <td>{{ req.details }}</td>
+            <td>{{ req.date|date:"Y-m-d" }}</td>
+            <td>
+              {% if req.status == 'Accept' %}
+                <span class="badge badge-success">Accept</span>
+              {% elif req.status == 'Rejected' %}
+                <span class="badge badge-danger">Rejected</span>
+              {% else %}
+                <span class="badge badge-warning">Pending</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if req.reason %}{{ req.reason }}{% else %}—{% endif %}
+              {% if req.admin_name %}<div style="font-size:0.78rem; color:var(--muted);">By: {{ req.admin_name }}</div>{% endif %}
+            </td>
+            <td>
+              <form method="post" action="{% url 'approval_action' req.pk %}" style="display:flex; gap:0.35rem; flex-wrap:wrap; align-items:center;">
+                {% csrf_token %}
+                <input type="text" name="reason" placeholder="Reason (required if Rejected)" class="form-input" style="padding:0.3rem 0.5rem; font-size:0.8rem; width:175px;" />
+                <button type="submit" name="decision" value="Accept" class="btn btn-success btn-sm">Accept</button>
+                <button type="submit" name="decision" value="Rejected" class="btn btn-danger btn-sm">Reject</button>
+              </form>
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7" style="text-align:center; color:var(--muted);">No approval requests found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="grid grid-2" style="margin-bottom:1.5rem;">
+  <div class="card">
+    <h2 style="font-size:1.05rem; margin-bottom:0.85rem;">Settings Table – Admin Set Time</h2>
+    <p style="color:var(--muted); font-size:0.88rem; margin-bottom:0.85rem;">
+      Current Classroom Entry Time: <strong style="color:var(--accent);">{{ settings_obj.cutoff_time|time:"h:i A" }}</strong>
+    </p>
+    <form method="post" action="{% url 'update_cutoff_time' %}" style="display:flex; gap:0.65rem; align-items:end;">
+      {% csrf_token %}
+      <div style="flex:1;">
+        <label class="form-label">Set Classroom Entry Time</label>
+        {{ settings_form.cutoff_time }}
+      </div>
+      <button type="submit" class="btn btn-primary">Save Time</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2 style="font-size:1.05rem; margin-bottom:0.85rem;">Add Teacher (Separate Teacher Table & Login)</h2>
+    <form method="post" action="{% url 'teacher_create' %}">
+      {% csrf_token %}
+      <div class="grid grid-2" style="gap:0.6rem;">
+        <div class="form-group" style="margin-bottom:0.5rem;">
+          <label class="form-label">Teacher ID</label>
+          {{ teacher_form.teacher_id }}
+        </div>
+        <div class="form-group" style="margin-bottom:0.5rem;">
+          <label class="form-label">Name</label>
+          {{ teacher_form.name }}
+        </div>
+        <div class="form-group" style="margin-bottom:0.5rem;">
+          <label class="form-label">Subject</label>
+          {{ teacher_form.subject }}
+        </div>
+        <div class="form-group" style="margin-bottom:0.5rem;">
+          <label class="form-label">Class Maintained</label>
+          {{ teacher_form.class_maintained }}
+        </div>
+        <div class="form-group" style="margin-bottom:0.5rem;">
+          <label class="form-label">Phone</label>
+          {{ teacher_form.phone }}
+        </div>
+        <div class="form-group" style="margin-bottom:0.5rem;">
+          <label class="form-label">Login Username</label>
+          {{ teacher_form.username }}
+        </div>
+      </div>
+      <div class="form-group" style="margin-bottom:0.75rem;">
+        <label class="form-label">Login Password</label>
+        {{ teacher_form.password }}
+      </div>
+      <button type="submit" class="btn btn-primary">Add Teacher</button>
+    </form>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:1.5rem;">
+  <h2 style="font-size:1.05rem; margin-bottom:0.85rem;">Remove Student Data from Database (Admin Only)</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Roll No</th>
+          <th>Class / Section</th>
+          <th>Remove (Mandatory Reason)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in students %}
+          <tr>
+            <td>{{ s.name }}</td>
+            <td>{{ s.roll_number }}</td>
+            <td>{{ s.student_class }} ({{ s.section }})</td>
+            <td>
+              <form method="post" action="{% url 'student_delete' s.pk %}" style="display:flex; gap:0.5rem;">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="admin_approvals" />
+                <input type="text" name="reason" required placeholder="Enter reason for removal..." class="form-input" style="padding:0.35rem 0.6rem; font-size:0.84rem;" />
+                <button type="submit" class="btn btn-danger btn-sm">Remove Student</button>
+              </form>
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="4" style="text-align:center; color:var(--muted);">No students in database.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <h2 style="font-size:1.05rem; margin-bottom:0.85rem;">Deleted Students Log</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Student Details</th>
+            <th>Reason</th>
+            <th>Deleted By</th>
+            <th>Date</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for log in deleted_logs %}
+            <tr>
+              <td>{{ log.student_details }}</td>
+              <td>{{ log.reason }}</td>
+              <td>{{ log.deleted_by }}</td>
+              <td>{{ log.date|date:"Y-m-d H:i" }}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="4" style="text-align:center; color:var(--muted);">No deleted student logs yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 style="font-size:1.05rem; margin-bottom:0.85rem;">Teacher Table (Separate)</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Teacher ID</th>
+            <th>Name</th>
+            <th>Subject</th>
+            <th>Class Maintained</th>
+            <th>Phone</th>
+            <th>Username</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for t in teachers %}
+            <tr>
+              <td>{{ t.teacher_id }}</td>
+              <td>{{ t.name }}</td>
+              <td>{{ t.subject }}</td>
+              <td>{{ t.class_maintained }}</td>
+              <td>{{ t.phone }}</td>
+              <td>{{ t.user.username }}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="6" style="text-align:center; color:var(--muted);">No teachers added yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

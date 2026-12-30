@@ -1,0 +1,443 @@
+{% extends 'attendance/base.html' %}
+{% block title %}DeepFace CNN Layers &amp; Confusion Matrix - FaceAttend{% endblock %}
+{% block extra_head %}
+<style>
+  .cm-grid { width: 100%; border-collapse: separate; border-spacing: 4px; font-size: 0.82rem; }
+  .cm-grid th { border: none; background: transparent; color: var(--muted); text-transform: none; font-size: 0.78rem; padding: 0.45rem 0.5rem; text-align: center; }
+  .cm-grid td.cm-row-label { border: none; color: var(--text); font-weight: 600; white-space: nowrap; padding-right: 0.6rem; text-align: right; }
+  .cm-cell { border: 1px solid var(--border); border-radius: 6px; text-align: center; padding: 0.6rem 0.45rem; min-width: 68px; font-weight: 700; }
+  .cm-cell small { display: block; font-weight: 400; font-size: 0.72rem; opacity: 0.85; margin-top: 2px; }
+  .cm-diag { border-color: rgba(34, 197, 94, 0.55); }
+  .binary-grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.5rem; align-items: stretch; }
+  .binary-box { border: 1px solid var(--border); border-radius: 10px; padding: 0.9rem; text-align: center; }
+  .binary-box .b-num { font-size: 1.55rem; font-weight: 700; margin: 0.25rem 0; }
+  .layer-badge { display: inline-block; padding: 0.16rem 0.5rem; border-radius: 6px; font-size: 0.74rem; font-weight: 600; background: var(--surface-2); border: 1px solid var(--border); }
+  .layer-conv { color: #38bdf8; border-color: rgba(56, 189, 248, 0.35); }
+  .layer-bn { color: #a78bfa; border-color: rgba(167, 139, 250, 0.35); }
+  .layer-act { color: #22c55e; border-color: rgba(34, 197, 94, 0.35); }
+  .layer-pool { color: #f59e0b; border-color: rgba(245, 158, 11, 0.35); }
+  .layer-dense { color: #f472b6; border-color: rgba(244, 114, 182, 0.35); }
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">DeepFace CNN Layers &amp; Confusion Matrix</h1>
+    <p class="page-subtitle">
+      {{ model_name }} &bull; {{ architecture_family }} &bull; Detector: <strong>{{ detector_backend }}</strong> &bull; Embedding: <strong>{{ embedding_dim }}-D</strong>
+    </p>
+  </div>
+  <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+    <a href="#confusion-matrix" class="btn btn-secondary btn-sm">Confusion Matrix</a>
+    <a href="#cnn-layers" class="btn btn-secondary btn-sm">CNN Layers</a>
+    <button type="button" id="viewJsonBtn" class="btn btn-secondary btn-sm">View JSON API</button>
+    <a href="{% url 'live_scan' %}" class="btn btn-primary btn-sm">Take Attendance</a>
+  </div>
+</div>
+
+{% if legacy_students_count %}
+  <div class="alert alert-warning">
+    <strong>{{ legacy_students_count }}</strong> student record(s) still hold legacy non-DeepFace encodings.
+    {% if is_admin %}
+      Click <strong>Run DeepFace Evaluation</strong> below to re-encode all students with DeepFace FaceNet 128-D embeddings and compute the scikit-learn confusion matrix.
+    {% else %}
+      Ask an Administrator to run DeepFace evaluation to refresh student embeddings.
+    {% endif %}
+  </div>
+{% endif %}
+
+{% if is_admin %}
+  <div class="card" style="margin-bottom:1.5rem;">
+    <div style="display:flex; justify-content:space-between; align-items:flex-end; gap:1rem; flex-wrap:wrap;">
+      <div>
+        <h2 style="font-size:1.05rem;">Re-Encode Students &amp; Evaluate Confusion Matrix</h2>
+        <p style="color:var(--muted); font-size:0.86rem; margin-top:0.2rem;">
+          Detects faces with DeepFace, extracts 128-D FaceNet CNN embeddings for {{ total_students }} students, and computes closed-set, open-set &amp; binary confusion matrices via <code>scikit-learn</code>.
+        </p>
+      </div>
+      <form method="post" action="{% url 'evaluate_deepface' %}" style="display:flex; gap:0.65rem; flex-wrap:wrap; align-items:flex-end;">
+        {% csrf_token %}
+        <div>
+          <label class="form-label" for="detSelect">Detector</label>
+          <select id="detSelect" name="detector" class="form-input" style="padding:0.42rem 0.6rem;">
+            <option value="opencv" {% if detector_backend == 'opencv' %}selected{% endif %}>opencv (fast)</option>
+            <option value="ssd" {% if detector_backend == 'ssd' %}selected{% endif %}>ssd</option>
+            <option value="mtcnn" {% if detector_backend == 'mtcnn' %}selected{% endif %}>mtcnn</option>
+          </select>
+        </div>
+        <div>
+          <label class="form-label" for="thInput">Similarity Threshold</label>
+          <input id="thInput" type="number" name="threshold" step="0.02" min="0.1" max="0.99" value="{{ threshold }}" class="form-input" style="width:100px; padding:0.42rem 0.6rem;" />
+        </div>
+        <div>
+          <label class="form-label" for="augInput">Val Aug / Student</label>
+          <input id="augInput" type="number" name="aug_per_student" min="1" max="20" value="6" class="form-input" style="width:92px; padding:0.42rem 0.6rem;" />
+        </div>
+        <label style="display:inline-flex; align-items:center; gap:0.35rem; font-size:0.84rem; color:var(--muted); padding-bottom:0.48rem; cursor:pointer;">
+          <input type="checkbox" name="include_unknown" checked /> Include Unknown Captures
+        </label>
+        <button type="submit" class="btn btn-primary">Run DeepFace Evaluation</button>
+      </form>
+    </div>
+  </div>
+{% endif %}
+
+<div class="grid grid-4" style="margin-bottom:1.5rem;">
+  <div class="card">
+    <div class="stat-label">DeepFace CNN Layers</div>
+    <div class="stat-value" style="color:var(--accent);">{% if total_layers %}{{ total_layers }}{% else %}—{% endif %}</div>
+    <div style="font-size:0.78rem; color:var(--muted); margin-top:0.25rem;">Input: {{ input_shape }} &rarr; {{ embedding_dim }}-D</div>
+  </div>
+  <div class="card">
+    <div class="stat-label">Total Parameters</div>
+    <div class="stat-value" style="font-size:1.55rem;">{% if total_parameters %}{{ total_parameters|floatformat:0 }}{% else %}—{% endif %}</div>
+    <div style="font-size:0.78rem; color:var(--muted); margin-top:0.25rem;">Pre-trained FaceNet ONNX CNN</div>
+  </div>
+  <div class="card">
+    <div class="stat-label">Closed-Set Accuracy</div>
+    <div class="stat-value" style="color:var(--success);">{% if report %}{{ report.confusion_matrix.accuracy }}%{% else %}—{% endif %}</div>
+    <div style="font-size:0.78rem; color:var(--muted); margin-top:0.25rem;">{% if report %}{{ report.confusion_matrix.correct_predictions }} / {{ report.confusion_matrix.total_samples }} val samples{% else %}Not evaluated yet{% endif %}</div>
+  </div>
+  <div class="card">
+    <div class="stat-label">Macro F1-Score</div>
+    <div class="stat-value" style="color:var(--warning);">{% if report %}{{ report.confusion_matrix.macro_f1 }}%{% else %}—{% endif %}</div>
+    <div style="font-size:0.78rem; color:var(--muted); margin-top:0.25rem;">Threshold: {{ threshold }} (dist &le; {{ report.distance_threshold|default:"0.40" }})</div>
+  </div>
+</div>
+
+<div id="confusion-matrix">
+{% if report %}
+  <div class="alert alert-info" style="font-size:0.84rem;">
+    <strong>Evaluation Note:</strong> {{ report.evaluation_note }}
+    <span style="color:var(--muted); margin-left:0.5rem;">Last run: {{ report.evaluated_at }}</span>
+  </div>
+
+  <div class="grid grid-2" style="margin-bottom:1.5rem;">
+    <div class="card">
+      <h2 style="font-size:1.05rem; margin-bottom:0.35rem;">Closed-Set Confusion Matrix (scikit-learn)</h2>
+      <p style="font-size:0.82rem; color:var(--muted); margin-bottom:0.85rem;">Rows = Actual Student &bull; Columns = Predicted Student &bull; {{ report.val_samples }} validation samples</p>
+      <div class="table-wrap"><table class="cm-grid" id="closedCmTable"></table></div>
+    </div>
+
+    <div class="card">
+      <h2 style="font-size:1.05rem; margin-bottom:0.35rem;">Binary Verification Matrix (Threshold {{ report.similarity_threshold }})</h2>
+      <p style="font-size:0.82rem; color:var(--muted); margin-bottom:0.85rem;">
+        Registered vs. Unknown &bull; FAR: <strong>{{ report.binary_confusion_matrix.far }}%</strong> &bull; FRR: <strong>{{ report.binary_confusion_matrix.frr }}%</strong>
+      </p>
+      <div class="binary-grid">
+        <div></div>
+        <div style="text-align:center; font-size:0.78rem; color:var(--muted); font-weight:600;">Predicted: Matched</div>
+        <div style="text-align:center; font-size:0.78rem; color:var(--muted); font-weight:600;">Predicted: Unknown</div>
+
+        <div style="display:flex; align-items:center; justify-content:flex-end; font-size:0.78rem; color:var(--muted); font-weight:600; padding-right:0.35rem;">Actual:<br/>Registered</div>
+        <div class="binary-box" style="background:rgba(34, 197, 94, 0.14); border-color:rgba(34, 197, 94, 0.4);">
+          <div style="font-size:0.75rem; color:#86efac;">True Positive (TP)</div>
+          <div class="b-num" style="color:var(--success);">{{ report.binary_confusion_matrix.tp }}</div>
+          <div style="font-size:0.74rem; color:var(--muted);">Correctly accepted</div>
+        </div>
+        <div class="binary-box" style="background:rgba(245, 158, 11, 0.12); border-color:rgba(245, 158, 11, 0.4);">
+          <div style="font-size:0.75rem; color:#fcd34d;">False Negative (FN)</div>
+          <div class="b-num" style="color:var(--warning);">{{ report.binary_confusion_matrix.fn }}</div>
+          <div style="font-size:0.74rem; color:var(--muted);">Student missed</div>
+        </div>
+
+        <div style="display:flex; align-items:center; justify-content:flex-end; font-size:0.78rem; color:var(--muted); font-weight:600; padding-right:0.35rem;">Actual:<br/>Unknown</div>
+        <div class="binary-box" style="background:rgba(239, 68, 68, 0.14); border-color:rgba(239, 68, 68, 0.4);">
+          <div style="font-size:0.75rem; color:#fca5a5;">False Positive (FP)</div>
+          <div class="b-num" style="color:var(--danger);">{{ report.binary_confusion_matrix.fp }}</div>
+          <div style="font-size:0.74rem; color:var(--muted);">Unknown accepted</div>
+        </div>
+        <div class="binary-box" style="background:rgba(56, 189, 248, 0.14); border-color:rgba(56, 189, 248, 0.4);">
+          <div style="font-size:0.75rem; color:#7dd3fc;">True Negative (TN)</div>
+          <div class="b-num" style="color:var(--accent);">{{ report.binary_confusion_matrix.tn }}</div>
+          <div style="font-size:0.74rem; color:var(--muted);">Correctly rejected</div>
+        </div>
+      </div>
+      <div style="display:flex; gap:1rem; flex-wrap:wrap; margin-top:0.85rem; font-size:0.82rem; color:var(--muted);">
+        <span>Accuracy: <strong style="color:var(--text);">{{ report.binary_confusion_matrix.accuracy }}%</strong></span>
+        <span>Precision: <strong style="color:var(--text);">{{ report.binary_confusion_matrix.precision }}%</strong></span>
+        <span>Recall: <strong style="color:var(--text);">{{ report.binary_confusion_matrix.recall }}%</strong></span>
+        <span>F1: <strong style="color:var(--text);">{{ report.binary_confusion_matrix.f1_score }}%</strong></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:1.5rem;">
+    <h2 style="font-size:1.05rem; margin-bottom:0.35rem;">Open-Set Confusion Matrix (Registered Students + Unknown)</h2>
+    <p style="font-size:0.82rem; color:var(--muted); margin-bottom:0.85rem;">
+      Validation students ({{ report.val_samples }}) + Unknown captures ({{ report.unknown_eval_samples }}) &bull;
+      Accuracy: <strong>{{ report.open_set_confusion_matrix.accuracy }}%</strong> &bull;
+      Macro F1: <strong>{{ report.open_set_confusion_matrix.macro_f1 }}%</strong>
+    </p>
+    <div class="table-wrap"><table class="cm-grid" id="openCmTable"></table></div>
+  </div>
+
+  <div class="card" style="margin-bottom:1.5rem;">
+    <h2 style="font-size:1.05rem; margin-bottom:0.85rem;">Per-Class Classification Report (Closed-Set)</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Class</th><th>Precision</th><th>Recall</th><th>F1-Score</th><th>Support</th></tr>
+        </thead>
+        <tbody>
+          {% for row in report.confusion_matrix.per_class %}
+            <tr>
+              <td><strong>{{ row.label }}</strong></td>
+              <td>{{ row.precision }}%</td>
+              <td>{{ row.recall }}%</td>
+              <td><span class="badge {% if row.f1_score >= 85 %}badge-success{% elif row.f1_score >= 60 %}badge-warning{% else %}badge-danger{% endif %}">{{ row.f1_score }}%</span></td>
+              <td>{{ row.support }}</td>
+            </tr>
+          {% endfor %}
+          <tr style="background:rgba(255,255,255,0.03); font-weight:600;">
+            <td>Macro Average</td>
+            <td>{{ report.confusion_matrix.macro_precision }}%</td>
+            <td>{{ report.confusion_matrix.macro_recall }}%</td>
+            <td>{{ report.confusion_matrix.macro_f1 }}%</td>
+            <td>{{ report.confusion_matrix.total_samples }}</td>
+          </tr>
+          <tr style="background:rgba(255,255,255,0.03); font-weight:600;">
+            <td>Weighted Average</td>
+            <td>{{ report.confusion_matrix.weighted_precision }}%</td>
+            <td>{{ report.confusion_matrix.weighted_recall }}%</td>
+            <td>{{ report.confusion_matrix.weighted_f1 }}%</td>
+            <td>{{ report.confusion_matrix.total_samples }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+{% endif %}
+</div>
+
+<div class="grid grid-2" style="margin-bottom:1.5rem;" id="cnn-layers">
+  <div class="card">
+    <h2 style="font-size:1.05rem; margin-bottom:0.75rem;">CNN Layer-Type Breakdown</h2>
+    {% if layer_type_breakdown %}
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Layer Type</th><th style="text-align:right;">Count</th></tr></thead>
+          <tbody>
+            {% for item in layer_type_breakdown %}
+              <tr>
+                <td>
+                  <span class="layer-badge {% if 'Conv' in item.type %}layer-conv{% elif 'BatchNorm' in item.type %}layer-bn{% elif 'Activation' in item.type or 'ReLU' in item.type %}layer-act{% elif 'Pool' in item.type %}layer-pool{% elif 'Dense' in item.type %}layer-dense{% endif %}">
+                    {{ item.type }}
+                  </span>
+                </td>
+                <td style="text-align:right; font-weight:700;">{{ item.count }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p style="color:var(--muted); font-size:0.9rem;">Layer summary will load automatically once DeepFace initializes.</p>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2 style="font-size:1.05rem; margin-bottom:0.75rem;">Model Parameter Summary</h2>
+    <table>
+      <tbody>
+        <tr><td style="color:var(--muted);">Backbone</td><td><strong>{{ backbone }}</strong> ({{ architecture_family }})</td></tr>
+        <tr><td style="color:var(--muted);">Inference Runtime</td><td><strong>ONNX Runtime</strong></td></tr>
+        <tr><td style="color:var(--muted);">Detector Backend</td><td><strong>{{ detector_backend }}</strong></td></tr>
+        <tr><td style="color:var(--muted);">Input Shape</td><td><code>{{ input_shape }}</code></td></tr>
+        <tr><td style="color:var(--muted);">Output Embedding</td><td><code>{{ embedding_dim }}-D L2-Normalized Vector</code></td></tr>
+        <tr><td style="color:var(--muted);">Total Layers</td><td><strong>{{ total_layers|default:"—" }}</strong></td></tr>
+        <tr><td style="color:var(--muted);">Total Parameters</td><td><strong>{{ total_parameters|default:"—" }}</strong></td></tr>
+        <tr><td style="color:var(--muted);">Trainable Parameters</td><td><strong>{{ trainable_parameters|default:"—" }}</strong></td></tr>
+        <tr><td style="color:var(--muted);">Non-Trainable Parameters</td><td><strong>{{ non_trainable_parameters|default:"—" }}</strong></td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; flex-wrap:wrap; margin-bottom:0.85rem;">
+    <h2 style="font-size:1.05rem;">Real DeepFace FaceNet CNN Layers ({{ layers|length }})</h2>
+    <input id="layerSearch" type="text" class="form-input" placeholder="Filter by name or type (e.g. Conv2D, Dense)..." style="max-width:300px; padding:0.4rem 0.7rem; font-size:0.84rem;" />
+  </div>
+  <div class="table-wrap" style="max-height:460px; overflow-y:auto;">
+    <table id="layersTable">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Layer Name</th>
+          <th>Type</th>
+          <th>Output Shape</th>
+          <th>Config</th>
+          <th style="text-align:right;">Params</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for layer in layers %}
+          <tr>
+            <td style="color:var(--muted);">{{ layer.index }}</td>
+            <td><code>{{ layer.name }}</code></td>
+            <td>
+              <span class="layer-badge {% if 'Conv' in layer.type %}layer-conv{% elif 'BatchNorm' in layer.type %}layer-bn{% elif 'Activation' in layer.type or 'ReLU' in layer.type %}layer-act{% elif 'Pool' in layer.type %}layer-pool{% elif 'Dense' in layer.type %}layer-dense{% endif %}">
+                {{ layer.type }}
+              </span>
+            </td>
+            <td><code>{{ layer.output_shape }}</code></td>
+            <td style="color:var(--muted); font-size:0.82rem;">{{ layer.config }}</td>
+            <td style="text-align:right; font-variant-numeric:tabular-nums;">{{ layer.params }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6" style="color:var(--muted); text-align:center;">DeepFace model has not been loaded yet. Run evaluation above to download weights and inspect all layers.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% if report %}
+  {{ report.confusion_matrix|json_script:"closed-cm-data" }}
+  {{ report.open_set_confusion_matrix|json_script:"open-cm-data" }}
+{% endif %}
+
+<div id="jsonModal" style="display:none; position:fixed; inset:0; background:rgba(2,6,23,0.78); z-index:60; padding:1.5rem; align-items:center; justify-content:center;">
+  <div class="card" style="width:100%; max-width:920px; max-height:85vh; display:flex; flex-direction:column; gap:0.75rem; padding:1.25rem;">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+      <div>
+        <h2 style="font-size:1.05rem;">JSON API Response (<code>/api/deepface-metrics/</code>)</h2>
+        <div id="jsonStatus" style="font-size:0.8rem; color:var(--muted);">Loading...</div>
+      </div>
+      <div style="display:flex; gap:0.45rem;">
+        <button type="button" id="copyJsonBtn" class="btn btn-secondary btn-sm">Copy JSON</button>
+        <button type="button" id="downloadJsonBtn" class="btn btn-secondary btn-sm">Download .json</button>
+        <button type="button" id="closeJsonBtn" class="btn btn-danger btn-sm">Close</button>
+      </div>
+    </div>
+    <pre id="jsonOutput" style="margin:0; flex:1; overflow:auto; background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:0.9rem; font-size:0.8rem; line-height:1.45; color:#e2e8f0; white-space:pre;"></pre>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+  const layerSearch = document.getElementById('layerSearch');
+  if (layerSearch) {
+    layerSearch.addEventListener('input', () => {
+      const q = layerSearch.value.trim().toLowerCase();
+      document.querySelectorAll('#layersTable tbody tr').forEach(tr => {
+        tr.style.display = !q || tr.textContent.toLowerCase().includes(q) ? '' : 'none';
+      });
+    });
+  }
+
+  (function setupJsonModal() {
+    const btn = document.getElementById('viewJsonBtn');
+    const modal = document.getElementById('jsonModal');
+    const out = document.getElementById('jsonOutput');
+    const status = document.getElementById('jsonStatus');
+    const copyBtn = document.getElementById('copyJsonBtn');
+    const dlBtn = document.getElementById('downloadJsonBtn');
+    const closeBtn = document.getElementById('closeJsonBtn');
+    let lastJsonText = '';
+    if (!btn || !modal) return;
+
+    btn.addEventListener('click', async () => {
+      modal.style.display = 'flex';
+      status.textContent = 'Fetching /api/deepface-metrics/...';
+      out.textContent = '';
+      try {
+        const resp = await fetch("{% url 'api_deepface_metrics' %}", { credentials: 'same-origin' });
+        const text = await resp.text();
+        if (!resp.ok) {
+          status.textContent = `HTTP ${resp.status}`;
+          out.textContent = text;
+          lastJsonText = text;
+          return;
+        }
+        try { lastJsonText = JSON.stringify(JSON.parse(text), null, 2); }
+        catch { lastJsonText = text; }
+        status.textContent = `HTTP 200 OK • ${lastJsonText.length.toLocaleString()} chars`;
+        out.textContent = lastJsonText;
+      } catch (err) {
+        status.textContent = 'Request failed';
+        out.textContent = String(err);
+      }
+    });
+
+    copyBtn.addEventListener('click', async () => {
+      if (!lastJsonText) return;
+      try {
+        await navigator.clipboard.writeText(lastJsonText);
+        copyBtn.textContent = 'Copied!';
+        setTimeout(() => { copyBtn.textContent = 'Copy JSON'; }, 1500);
+      } catch { status.textContent = 'Clipboard blocked — copy manually.'; }
+    });
+
+    dlBtn.addEventListener('click', () => {
+      if (!lastJsonText) return;
+      const blob = new Blob([lastJsonText], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = 'deepface_metrics.json'; a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    closeBtn.addEventListener('click', () => { modal.style.display = 'none'; });
+    modal.addEventListener('click', e => { if (e.target === modal) modal.style.display = 'none'; });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') modal.style.display = 'none'; });
+  })();
+</script>
+{% if report %}
+<script>
+  function renderConfusionMatrix(tableId, cmData) {
+    const table = document.getElementById(tableId);
+    if (!table || !cmData || !cmData.labels) return;
+    const labels = cmData.labels, matrix = cmData.matrix, norm = cmData.normalized_matrix || [];
+
+    const thead = document.createElement('thead');
+    const headRow = document.createElement('tr');
+    const corner = document.createElement('th');
+    corner.textContent = 'Actual \\ Pred';
+    headRow.appendChild(corner);
+    labels.forEach(lbl => {
+      const th = document.createElement('th');
+      th.textContent = lbl.length > 14 ? lbl.slice(0, 12) + '..' : lbl;
+      th.title = lbl;
+      headRow.appendChild(th);
+    });
+    thead.appendChild(headRow);
+    table.appendChild(thead);
+
+    const tbody = document.createElement('tbody');
+    labels.forEach((lbl, r) => {
+      const tr = document.createElement('tr');
+      const rth = document.createElement('td');
+      rth.className = 'cm-row-label';
+      rth.textContent = lbl.length > 18 ? lbl.slice(0, 16) + '..' : lbl;
+      rth.title = lbl;
+      tr.appendChild(rth);
+
+      matrix[r].forEach((val, c) => {
+        const td = document.createElement('td');
+        const pct = norm[r] ? norm[r][c] : 0;
+        const intensity = Math.max(0.06, Math.min(0.75, (pct / 100) * 0.72));
+        const isDiag = r === c;
+        td.className = 'cm-cell' + (isDiag ? ' cm-diag' : '');
+        if (val > 0) {
+          td.style.background = isDiag ? `rgba(34, 197, 94, ${intensity})` : `rgba(239, 68, 68, ${intensity})`;
+          td.style.color = '#f8fafc';
+        } else {
+          td.style.background = 'rgba(15, 23, 42, 0.55)';
+          td.style.color = '#64748b';
+        }
+        td.innerHTML = `${val}<small>${pct}%</small>`;
+        tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+  }
+
+  renderConfusionMatrix('closedCmTable', JSON.parse(document.getElementById('closed-cm-data').textContent));
+  renderConfusionMatrix('openCmTable', JSON.parse(document.getElementById('open-cm-data').textContent));
+</script>
+{% endif %}
+{% endblock %}

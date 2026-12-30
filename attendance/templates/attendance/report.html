@@ -1,0 +1,97 @@
+{% extends 'attendance/base.html' %}
+{% block title %}Attendance Report - FaceAttend{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Attendance Report</h1>
+    <p class="page-subtitle">Select date, filter by class, search by student name, and download Excel or PDF. Students below 75% are shown in Red.</p>
+  </div>
+  <div style="display:flex; gap:0.6rem; flex-wrap:wrap;">
+    <a href="{% url 'export_report_zip' %}?date={{ target_date }}&class_filter={{ class_filter|urlencode }}&q={{ search_query|urlencode }}" class="btn btn-primary">
+      One-Click Export: Excel + PDF (ZIP)
+    </a>
+    <a href="{% url 'export_report_excel' %}?date={{ target_date }}&class_filter={{ class_filter|urlencode }}&q={{ search_query|urlencode }}" class="btn btn-success">
+      Download Excel (.xlsx)
+    </a>
+    <a href="{% url 'export_report_pdf' %}?date={{ target_date }}&class_filter={{ class_filter|urlencode }}&q={{ search_query|urlencode }}" class="btn btn-danger">
+      Download PDF (.pdf)
+    </a>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:1.25rem;">
+  <form method="get" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:0.85rem; align-items:end;">
+    <div>
+      <label class="form-label" for="id_date">Select Date</label>
+      <input class="form-input" type="date" id="id_date" name="date" value="{{ target_date }}" />
+    </div>
+    <div>
+      <label class="form-label" for="id_class">Filter by Class / Section</label>
+      <select class="form-input" id="id_class" name="class_filter">
+        <option value="All" {% if class_filter == 'All' %}selected{% endif %}>All</option>
+        {% for cls in available_classes %}
+          <option value="{{ cls }}" {% if class_filter == cls %}selected{% endif %}>{{ cls }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="form-label" for="id_q">Search by Student Name / Roll No</label>
+      <input class="form-input" type="text" id="id_q" name="q" value="{{ search_query }}" placeholder="Search by student name..." />
+    </div>
+    <div>
+      <button type="submit" class="btn btn-primary" style="width:100%;">Apply Filters</button>
+    </div>
+  </form>
+</div>
+
+<div class="card">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.85rem; flex-wrap:wrap; gap:0.5rem;">
+    <span style="font-size:0.9rem; color:var(--muted);">Showing {{ rows|length }} student(s) for <strong>{{ target_date }}</strong></span>
+    <span class="badge badge-danger">Below 75% = Red Color</span>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Roll No</th>
+          <th>Class / Section</th>
+          <th>Status</th>
+          <th>Scan Time</th>
+          <th>Match %</th>
+          <th>Attendance %</th>
+          <th>Remarks</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+          <tr class="{% if r.is_low %}row-danger{% endif %}">
+            <td><strong>{{ r.name }}</strong></td>
+            <td>{{ r.roll_number }}</td>
+            <td>{{ r.student_class }} ({{ r.section }})</td>
+            <td>
+              {% if r.status == 'Present' %}
+                <span class="badge badge-success">Present</span>
+              {% else %}
+                <span class="badge badge-danger">Absent</span>
+              {% endif %}
+            </td>
+            <td>{{ r.scan_time }}</td>
+            <td>{{ r.match_pct }}</td>
+            <td>
+              {% if r.is_low %}
+                <strong style="color:var(--danger);">{{ r.attendance_pct }}%</strong>
+              {% else %}
+                <strong style="color:var(--success);">{{ r.attendance_pct }}%</strong>
+              {% endif %}
+            </td>
+            <td>{{ r.remarks }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="8" style="text-align:center; color:var(--muted);">No matching records found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

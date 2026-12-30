@@ -1,0 +1,237 @@
+{% extends 'attendance/base.html' %}
+{% block title %}Dashboard - FaceAttend{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Overview at a Glance</h1>
+    <p class="page-subtitle">Daily attendance summary for {{ today|date:"M d, Y" }}</p>
+  </div>
+  <div style="display:flex; gap:0.65rem; flex-wrap:wrap;">
+    <a href="{% url 'live_scan' %}" class="btn btn-primary">Take Attendance</a>
+    <a href="{% url 'deepface_metrics' %}" class="btn btn-secondary">DeepFace &amp; Matrix</a>
+    {% if is_admin %}
+      <a href="{% url 'student_create' %}" class="btn btn-secondary">+ Add Student (Webcam)</a>
+      <a href="{% url 'admin_approvals' %}" class="btn btn-warning">
+        Approvals {% if pending_approvals_count %}({{ pending_approvals_count }}){% endif %}
+      </a>
+    {% endif %}
+  </div>
+</div>
+
+<div class="grid grid-4" style="margin-bottom:1.5rem;">
+  <div class="card">
+    <div class="stat-label">1) Total Students</div>
+    <div class="stat-value">{{ total_students }}</div>
+  </div>
+  <div class="card">
+    <div class="stat-label">2) Present Today</div>
+    <div class="stat-value" style="color:var(--success);">{{ present_count }}</div>
+    <a href="{% url 'present_students' %}" style="display:inline-block; margin-top:0.4rem; color:var(--accent); font-size:0.82rem;">View Present List →</a>
+  </div>
+  <div class="card">
+    <div class="stat-label">3) Absent Today</div>
+    <div class="stat-value" style="color:var(--danger);">{{ absent_count }}</div>
+  </div>
+  <div class="card">
+    <div class="stat-label">4) Admin Set Time</div>
+    <div class="stat-value" style="color:var(--accent); font-size:1.65rem;">{{ cutoff_time_str }}</div>
+    {% if is_admin %}
+      <form method="post" action="{% url 'update_cutoff_time' %}" style="display:flex; gap:0.4rem; margin-top:0.6rem;">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="dashboard" />
+        <input type="time" name="cutoff_time" value="{{ cutoff_time|time:'H:i' }}" class="form-input" style="padding:0.3rem 0.5rem; font-size:0.82rem;" required />
+        <button type="submit" class="btn btn-secondary btn-sm">Set</button>
+      </form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:1.5rem; display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap;">
+  <div>
+    <div style="font-size:0.82rem; color:var(--muted);">Face Recognition Engine</div>
+    <div style="font-size:1.05rem; font-weight:700; margin-top:0.2rem;">
+      {{ df_model_name }} (128-D)
+      {% if df_accuracy is not None %}
+        <span class="badge badge-success" style="margin-left:0.4rem;">Evaluated</span>
+      {% else %}
+        <span class="badge badge-warning" style="margin-left:0.4rem;">Pending Evaluation</span>
+      {% endif %}
+    </div>
+    <div style="font-size:0.84rem; color:var(--muted); margin-top:0.2rem;">
+      {% if df_total_layers %}
+        CNN Layers: <strong>{{ df_total_layers }}</strong> &bull;
+        Params: <strong>{{ df_total_params }}</strong> &bull;
+      {% endif %}
+      {% if df_accuracy is not None %}
+        Closed-Set Accuracy: <strong style="color:var(--success);">{{ df_accuracy }}%</strong> &bull;
+        Macro F1: <strong style="color:var(--warning);">{{ df_macro_f1 }}%</strong>
+      {% else %}
+        Open DeepFace &amp; CNN to inspect Inception-ResNet layers and compute the confusion matrix.
+      {% endif %}
+    </div>
+  </div>
+  <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+    <a href="{% url 'deepface_metrics' %}#cnn-layers" class="btn btn-secondary btn-sm">View CNN Layers</a>
+    <a href="{% url 'deepface_metrics' %}#confusion-matrix" class="btn btn-primary btn-sm">View Confusion Matrix</a>
+  </div>
+</div>
+
+<div class="grid grid-2" style="margin-bottom:1.5rem;">
+  <div class="card">
+    <h2 style="font-size:1.05rem; margin-bottom:0.85rem;">Class-wise Attendance (Bar Chart)</h2>
+    <canvas id="barChart" width="520" height="240" style="width:100%; height:240px;"></canvas>
+  </div>
+  <div class="card">
+    <h2 style="font-size:1.05rem; margin-bottom:0.85rem;">Section-wise Distribution (Pie Chart)</h2>
+    <div style="display:flex; align-items:center; gap:1.25rem; flex-wrap:wrap;">
+      <canvas id="pieChart" width="220" height="220" style="width:220px; height:220px;"></canvas>
+      <div id="pieLegend" style="font-size:0.88rem; display:flex; flex-direction:column; gap:0.45rem;"></div>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.85rem;">
+    <h2 style="font-size:1.05rem;">Recent Attendance Scans Today</h2>
+    <a href="{% url 'attendance_report' %}" style="color:var(--accent); font-size:0.85rem;">View Full Report →</a>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Roll No</th>
+          <th>Class / Section</th>
+          <th>Time</th>
+          <th>Match %</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for rec in recent_logs %}
+          <tr>
+            <td>{{ rec.student.name }}</td>
+            <td>{{ rec.student.roll_number }}</td>
+            <td>{{ rec.student.student_class }} ({{ rec.student.section }})</td>
+            <td>{{ rec.timestamp|date:"h:i A" }}</td>
+            <td>{{ rec.match_percentage|floatformat:1 }}%</td>
+            <td>
+              {% if rec.status == 'Present' %}
+                <span class="badge badge-success">Present</span>
+              {% else %}
+                <span class="badge badge-danger">{{ rec.status }}</span>
+              {% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6" style="color:var(--muted); text-align:center;">No attendance scans recorded today yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+  const chartData = {{ chart_data_json|safe }};
+
+  (function drawBarChart() {
+    const canvas = document.getElementById('barChart');
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width, h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    const labels = chartData.labels.length ? chartData.labels : ['Section A', 'Section B'];
+    const present = chartData.present.length ? chartData.present : [0, 0];
+    const absent = chartData.absent.length ? chartData.absent : [0, 0];
+    const maxVal = Math.max(5, ...present, ...absent);
+
+    const padL = 36, padB = 34, padT = 24, padR = 16;
+    const plotW = w - padL - padR;
+    const plotH = h - padT - padB;
+
+    // Axes
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padL, padT);
+    ctx.lineTo(padL, h - padB);
+    ctx.lineTo(w - padR, h - padB);
+    ctx.stroke();
+
+    const groupW = plotW / labels.length;
+    const barW = Math.min(34, groupW * 0.28);
+
+    labels.forEach((lbl, i) => {
+      const cx = padL + i * groupW + groupW / 2;
+      const pH = (present[i] / maxVal) * plotH;
+      const aH = (absent[i] / maxVal) * plotH;
+
+      // Present bar
+      ctx.fillStyle = '#22c55e';
+      ctx.fillRect(cx - barW - 3, h - padB - pH, barW, pH);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = '11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(present[i], cx - barW / 2 - 3, h - padB - pH - 5);
+
+      // Absent bar
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(cx + 3, h - padB - aH, barW, aH);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillText(absent[i], cx + barW / 2 + 3, h - padB - aH - 5);
+
+      // Label
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText(lbl, cx, h - 12);
+    });
+
+    // Legend
+    ctx.fillStyle = '#22c55e'; ctx.fillRect(w - 150, 6, 10, 10);
+    ctx.fillStyle = '#cbd5e1'; ctx.textAlign = 'left'; ctx.fillText('Present', w - 135, 15);
+    ctx.fillStyle = '#ef4444'; ctx.fillRect(w - 75, 6, 10, 10);
+    ctx.fillStyle = '#cbd5e1'; ctx.fillText('Absent', w - 60, 15);
+  })();
+
+  (function drawPieChart() {
+    const canvas = document.getElementById('pieChart');
+    const ctx = canvas.getContext('2d');
+    const legend = document.getElementById('pieLegend');
+    const labels = chartData.labels;
+    const totals = chartData.totals;
+    const colors = ['#38bdf8', '#22c55e', '#a855f7', '#f59e0b', '#ec4899'];
+
+    const sum = totals.reduce((a, b) => a + b, 0);
+    if (!sum) {
+      ctx.fillStyle = '#334155';
+      ctx.beginPath();
+      ctx.arc(110, 110, 85, 0, Math.PI * 2);
+      ctx.fill();
+      legend.innerHTML = '<span style="color:var(--muted);">No student data yet</span>';
+      return;
+    }
+
+    let start = -Math.PI / 2;
+    labels.forEach((lbl, i) => {
+      const slice = (totals[i] / sum) * Math.PI * 2;
+      const color = colors[i % colors.length];
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(110, 110);
+      ctx.arc(110, 110, 90, start, start + slice);
+      ctx.closePath();
+      ctx.fill();
+      start += slice;
+
+      const item = document.createElement('div');
+      item.innerHTML = `<span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${color};margin-right:6px;"></span>${lbl}: <strong>${totals[i]}</strong>`;
+      legend.appendChild(item);
+    });
+
+    // Donut hole
+    ctx.fillStyle = '#111827';
+    ctx.beginPath();
+    ctx.arc(110, 110, 44, 0, Math.PI * 2);
+    ctx.fill();
+  })();
+</script>
+{% endblock %}

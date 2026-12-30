@@ -1,0 +1,51 @@
+{% extends "attendance/base.html" %}
+{% block title %}Attendance Records - FaceAttend{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Attendance Records</h1>
+    <p class="page-subtitle">Filter logged attendance entries by date and status.</p>
+  </div>
+  <form method="get" style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+    <input type="date" name="date" value="{{ date_filter }}" class="form-input" style="width:auto;" />
+    <select name="status" class="form-input" style="width:auto;">
+      <option value="">All Statuses</option>
+      <option value="Present" {% if status_filter == 'Present' %}selected{% endif %}>Present</option>
+      <option value="Absent" {% if status_filter == 'Absent' %}selected{% endif %}>Absent</option>
+    </select>
+    <button type="submit" class="btn btn-primary">Filter</button>
+    <a href="{% url 'attendance_records' %}" class="btn btn-secondary">Reset</a>
+  </form>
+</div>
+
+<div class="card">
+  {% if records %}
+    <table>
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Roll Number</th>
+          <th>Student</th>
+          <th>Status</th>
+          <th>Timestamp</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for rec in records %}
+        <tr>
+          <td>{{ rec.date }}</td>
+          <td><strong>{{ rec.student.roll_number }}</strong></td>
+          <td>{{ rec.student.name }}</td>
+          <td>
+            <span class="badge {% if rec.status == 'Present' %}badge-success{% else %}badge-danger{% endif %}">{{ rec.status }}</span>
+          </td>
+          <td style="color:var(--muted);">{{ rec.timestamp|time:"H:i:s" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p style="color:var(--muted);">No attendance records match the selected filters.</p>
+  {% endif %}
+</div>
+{% endblock %}
